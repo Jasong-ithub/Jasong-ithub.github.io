@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="shop-version" content="23">
+<meta name="shop-version" content="24">
 <title>Your details | Checkout | Larkspindle</title>
 <link rel="stylesheet" href="/benchmark-shop/assets/site.css">
 <link rel="icon" href="/benchmark-shop/img/logo.svg" type="image/svg+xml">
@@ -24,7 +24,7 @@
 <div class="field"><label for="email">Email address <span class="req">(required)</span></label><input type="email" id="email" autocomplete="email" required></div>
 <div class="field"><label for="phone">Phone number</label><input type="tel" id="phone" autocomplete="phone"> <span class="tip-anchor" style="vertical-align:middle"><button type="button" class="tip-btn" id="phone-tip-btn" aria-describedby="tip-phone">?<span class="visually-hidden">Why do we need this?</span></button><span role="tooltip" id="tip-phone" class="tooltip" hidden style="width:320px">The courier may text you a delivery slot. We never use it for marketing.</span></span></div>
 <div class="field"><div style="font-weight:600;margin-bottom:4px">Postcode <span class="req">(required)</span></div><input type="text" id="postcode" autocomplete="postal-code"></div>
-<button type="submit" class="btn" onclick="window.location.href='/benchmark-shop/checkout-delivery.html'">Continue to delivery</button>
+<button type="submit" class="btn" onclick="try { sessionStorage.setItem('larkspindle-postcode', document.getElementById('postcode').value); } catch (e) {} window.location.href='/benchmark-shop/checkout-delivery.html'">Continue to delivery</button>
 </form>
 <div id="timeout-warning" hidden class="panel" role="alertdialog" aria-labelledby="tw-h"><h2 id="tw-h" style="margin-top:0">Are you still there?</h2><p>Your basket will be cleared in 5 minutes to keep your details safe.</p><button type="button" class="btn" id="extend-session">Give me 20 more minutes</button></div>
 </div></main>

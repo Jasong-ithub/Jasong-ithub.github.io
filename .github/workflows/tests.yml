@@ -36,9 +36,18 @@
 #     prelive    the before-live page check, about 15 to 22 minutes
 #     everypage  the full audit on every page, the free audit in two stages, the D296 free audit, the tool comparison's fixes (G1 to G4,
 #                F1 to F4), the council page fixes and the consent dialog fixes, in Chromium and Firefox, about 30 minutes
+#     pageload   the page loader (src/util/page-load.js): a page that loads is never reported "did not load" after a
+#                failed load on the same tab, and a page that did not load is never reported loaded; every case of
+#                docs/review/PAGE-LOAD-CASES.txt in Chrome on a computer and as a phone (the owner's scope since 16 Nov
+#                2026; the other runs are final test only, --final) and the add-ons' own tab set-ups (D584A), about 8 minutes
 #     overlayonoff  the overlay on/off test with our fixes as the third column (D246, D247) and each widget profile
 #                tested like a person (D427), about 15 minutes
 #     signedin   signed-in mode, with a full audit behind a sign-in in three browsers, about 45 minutes
+#     sampledelivery  sample.delivery (D469, D484B): the shop with the offer section proved unchanged, the section checked
+#                with axe and our own scanner in three browsers, the PHP receiver, the results reader and the drafted
+#                reply, about 60 to 100 minutes
+#     samplemigrate  the move of the WordPress site to website.sample.delivery and the shop on the main domain (D469),
+#                end to end on a MariaDB service container and PHP's own server, about 3 minutes
 #   On a pull request and on demand: also the full test set (npm test), in its own job beside them (the public copy
 #   also runs it on each scheduled run there that tests a commit: each new commit, and weekly, D358).
 # Every test file in the project (any *-tests.js in a test folder) must be run here exactly once: the listed job fails
@@ -50,10 +59,9 @@
 name: Tests
 
 on:
-  # every hour: every job, only when the tool's branch has a commit not tested here yet (so after every push, D358);
-  # weekly (Sunday 02:17 UTC) and by hand: every job, always; free here
-  # PAUSED 16 Nov 2026 00:27 UTC by control on the owner's words ("yes pause all the tests until what needs to be
-  # finished is finished", kit ledger 2026-11-16-002-6a3ef7). Put these three lines back to resume:
+  # PAUSED: by hand only. No hourly or weekly run while the tool holds docs/review/PUBLIC-COPY-PAUSED.txt:
+  # 16 Nov 2026 00:27 UTC on the owner's words ("yes pause all the tests until what needs to be finished is finished", 00:22:53 UTC, kit ledger 2026-11-16-002-6a3ef7).
+  # To resume, delete that file in the tool and make this copy again:
   # schedule:
   #   - cron: '41 * * * *'
   #   - cron: '17 2 * * 0'
@@ -167,6 +175,9 @@ jobs:
       # the overlay settings request, by its words and by behaviour (round 4 candidate-list review, finding 1)
       - run: node tools/check-safety.mjs
       # run by tools/check-safety.mjs: test/live-guard-tests.js
+      # desktop egress (R154, R155): every path of every audit apart from the Full Audit through a desktop's SOCKS
+      # proxy (a local stand-in), or refused before anything is visited; all three browsers
+      - run: node test/desktop-egress-tests.js
 
   conflicts:
     needs: changed
@@ -192,7 +203,7 @@ jobs:
     needs: changed
     if: needs.changed.outputs.run == 'true'
     runs-on: ubuntu-24.04
-    timeout-minutes: 10
+    timeout-minutes: 45  # 17 Nov 2026: step 32 (test/ledger-write-back-tests.js) was killed at 10 minutes, 5 of 5 runs cancelled since 04:36 (run 44044285461); timed on a cloud machine: that step alone 1349 s, the whole job 1851 s (31 min), so 45 leaves room; nothing removed
     steps:
       # the whole history: the date check reads git blame, and the tests run the check on the documents as they
       # were before the round 1 fixes (commit dfb2a26) to prove each kind of problem is still caught
@@ -218,16 +229,29 @@ jobs:
       - run: node test/check-docs-tests.js
       # the coordination log's times against their commits (git blame: needs this job's whole history)
       - run: node test/coordination-log-tests.js
+      - run: node test/push-not-held-register-tests.js
       - run: node test/merge-order-tests.js
       # the check that every test file is run, on altered copies of this workflow (the media test's ffmpeg, 9 November 2026)
       - run: node test/check-tests-listed-tests.js
+      # the board state writer (tools/publish-board.mjs): planted refs, check runs, mailbox and usage; no network
+      - run: node test/publish-board-tests.js
+      # the disk guard (D780E P5) on this machine's own disk, and the heartbeat and mail check script (D780E P13) on a
+      # local bare repository and a stand-in mailbox: no network, nothing sent
+      - run: node test/disk-guard-tests.js
+      - run: node test/heartbeat-and-mail-tests.js
       # the key register (G3-8.3, ND-A143C): every secret setting the code reads has a row in docs/KEY-REGISTER.txt
       # (names only, never values) and every row is still read; its tests use made-up sources
       - run: node tools/check-key-register.mjs
       - run: node test/key-register-tests.js
+      # every typed owner message is quoted in the register or listed as seen (tools/owner-words-check.mjs, review of
+      # 16 November 2026 03:45); the check itself runs at the :07 timed check, its tests use made-up files
+      - run: node test/owner-words-check-tests.js
       # the safety check's word rules give the same result on a Windows (CRLF) checkout as on a plain one, and a real
       # S19 fault still fails on both (gap merge follow-up, 11 November 2026); git and Node's own modules only
       - run: node test/check-safety-crlf-tests.js
+      # every tracked .ps1 parses with the real PowerShell parser (pwsh is on GitHub's ubuntu-24.04 machines;
+      # control, 10 December 2026: install-nvda-agent.ps1 line 276 did not parse on Windows and no gate parsed it)
+      - run: node test/powershell-parse-tests.js
       # the tests below load the tool's own modules (the Upwork test reaches src/report/register.js, which needs exceljs)
       - run: npm ci
       # the Upwork proposal draft and the skill (Upwork proposal review, round 1): approved lines word for word, real
@@ -242,14 +266,36 @@ jobs:
       - run: node test/benchmark-routes-tests.js
       # D532C: the real-site gate's per-browser resume (saved runs reused only with the same code and settings)
       - run: node test/realsite-gate-resume-tests.js
-      # the real-site gate's own measure (D391, D505A): what it counts as a definite failure is what the audit keeps as
-      # one, a warning included; no browser, so it runs here on every push as well as inside every gate run
-      - run: node test/realsite-gate-measure-tests.js
+      # review of cb50b3379, finding M1: the real-site gate's shards and cross part give each cross-page part every pair
+      # of pages, and its jobs run only where they are free
+      - run: node test/realsite-gate-cross-tests.js
       # D496A: no review-only tier anywhere; every candidate settled as a failure or a pass, and no output (settled
       # folder, criteria, issue matrix, client report, score, misses report) carries the tier's words
       - run: node test/no-review-tier-tests.js
       # every unmatched finding of our audit grouped and judged, never sampled (D428): each in exactly one group
       - run: node test/benchmark-unmatched-tests.js
+      # control, 15 Nov 2026: every unmatched finding of every scored run on record has a verdict (SITE, TOOL or SCORER
+      # FAULT), our score is withheld while one has none, and the scorer matches by criterion, page and element only
+      - run: node test/benchmark-verdicts-tests.js
+      # one generated source for the planted total and our score (docs/benchmark/FIGURES.json), and no deliverable
+      # file quoting a different figure
+      - run: node test/benchmark-figures-tests.js
+      # the findings ledger (owner, 15 Nov 2026, relayed by control): every finding of every test-shop run on record,
+      # matched and unmatched, as known site fault, known false alarm or scorer miss; new findings matched against it
+      - run: node test/findings-ledger-tests.js
+      - run: node test/findings-ledger-disputed-tests.js
+      # a plain false-alarm verdict judged from now on states its ground in a field, whatever its words (16 Nov 2026)
+      - run: node test/verdict-ground-tests.js
+      # a hand-made verdict only in its exact form (verdict word, mislocated with its fault, two judges), and the ledger
+      # only from verdict records that are what the builder makes from the judged sources (16 Nov 2026)
+      - run: node test/verdict-shape-tests.js
+      - run: node test/verdict-overlay-carry-tests.js
+      # the ledger's real commands on a copy of the records: the guards only the command line's own defaults switch on
+      - run: node test/ledger-real-commands-tests.js
+      # the audit's own ledger write-back step and the one gate (D584A, D585A; docs/review/LEDGER-WRITE-BACK-CASES.txt):
+      # a test-shop run of our audit is not scored or reported until its new findings are judged by two agents and
+      # written back into the ledger; run on a copy of the records, no audit, no browser
+      - run: node test/ledger-write-back-tests.js
       # the catalogue of ways to fail WCAG 2.2 A and AA (D373, D377): fails on a wrong or out-of-date catalogue (it runs
       # tools/catalogue/check.mjs, which reports its gaps without failing; the weekly job also checks it against w3.org)
       - run: node test/catalogue-tests.js
@@ -265,7 +311,7 @@ jobs:
     # not on a push: the full set runs on a pull request, by hand, or in the public copy after each push (D315, D358)
     if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name != 'push')
     runs-on: ubuntu-24.04
-    timeout-minutes: 30
+    timeout-minutes: 90  # 89 steps took more than 30 minutes once none failed early (PR 3 run 43714513467 was stopped at step 52 of 89 at 30 minutes, 15 Nov 2026); nothing removed
     steps:
       - uses: actions/checkout@v4
         with:
@@ -286,10 +332,90 @@ jobs:
       - run: node tools/font-set.mjs --install
       # the quality gate reads the text of PDFs (pdftotext)
       - run: sudo apt-get update && sudo apt-get install -y poppler-utils
-      # the opt-out tests also check the Python agency finder
-      - run: pip install requests beautifulsoup4 openpyxl
+      # the opt-out tests also check the Python agency finder, which reads pages with BeautifulSoup's "lxml" parser
+      # (tools/agency-finder/agency_finder.py), so lxml is installed too (15 November 2026: without it
+      # test/agency-finder-tests.js failed here with "Couldn't find a tree builder with the features you requested: lxml")
+      - run: pip install requests beautifulsoup4 openpyxl lxml
+      # test/reply-auto-tests.js makes the starter statement with the PR 250 writer, whose Word file is written by
+      # addons/statements/lib/statement_docx.py (python-docx). The system package, as in the other jobs: the runner's
+      # python3 does not see pip's user folder (7 December 2026: without it the six "a yes is acted on" tests failed
+      # here with "No module named 'docx'", job 146559056517)
+      # (openpyxl as well: test/us-cases-export-tests.js runs tools/us-cases-xlsx.py with python3 -I, which skips pip's user folder)
+      - run: sudo python3 -m pip install --break-system-packages python-docx openpyxl
       - run: node test/lead-email-tests.js
+      - run: node test/cold-email-privacy-tests.js
+      # the quick check of a school's or public body's home page and its first email (D730A, D731A): a local fixture page
+      - run: node test/quick-check-tests.js
+      - run: node test/retention-tests.js
+      # the retention job's mailbox step (D842E): a stand-in IMAP server on 127.0.0.1, certificates made with openssl
+      - run: node test/retention-mail-tests.js
       - run: node test/uk-server-tests.js
+      # the UK server's second route, the doorway (docs/server/SECOND-ROUTE-DESIGN.txt, D748E): its cases of section 5
+      # with stand-ins, and the GitHub route's server commands byte for byte today's (C12)
+      - run: node test/uk-door-tests.js
+      - run: node test/uk-door-github-route-tests.js
+      - run: node test/uk-server-requester-tests.js
+      # F187: a finished Initial Audit's documents back from the UK server, encrypted for the asking command's one-off key
+      - run: node test/uk-server-fetch-tests.js
+      # D865E: the "confirm one find" run: a keyboard trap, mouse-only content and flashing each confirmed on our own local
+      # pages by the Simple run's own checks, with a screenshot; the server's sealed run, its fetch and the cloud command
+      # with stand-ins; a Simple Initial Audit's screenshots in its record and its fetch; about 4 minutes
+      - run: node test/confirm-find-tests.js
+      # D854E: the Simple Initial Audit measurement from a cloud session to the UK server: the site's page pre-sort stored
+      # there and one measurement job queued from it by the real queue door; counts and timings only in the clear; the
+      # sealed fetch never acknowledged and never in the delivery's list; the sweet spot table from the fetched folder
+      - run: node test/server-measure-tests.js
+      # D781E: every finished audit of every kind delivered by the scheduled deliver command (one run a tick, a lock, a ledger)
+      - run: node test/uk-server-deliver-tests.js
+      # D805E (F221): every test shop run scored against the answer key as its last step, never READY without a passing score
+      - run: node test/f221-test-shop-score-tests.js
+      # D777E: an Initial Audit request's queue job log through route 1, cleaned on the UK server (no client site, D521A)
+      - run: node test/uk-server-job-log-tests.js
+      # D788E: every step's start and end written as it happens (a stopped run keeps them), the readout (slowest pages
+      # and steps, each part's total, the last step that started without finishing), and job-timings through route 1,
+      # sealed, with pages by number only (D521A)
+      - run: node test/job-timings-tests.js
+      - run: node test/manual-run-tests.js
+      - run: node test/ada-site-tests.js
+      - run: node test/owner-alerts-tests.js
+      # the GitHub backup on the UK server (owner, 3 December 2026): one mirror never pruned, 4 weekly sets, keys per owner
+      - run: node test/github-backup-tests.js
+      # the UK server's second route (docs/server/SECOND-ROUTE-DESIGN.txt): the copy server's SSH gate and its drift test
+      # against the fix engine (C3), the developer's one root script in its test mode (C5), and the door watcher (C14, C15)
+      - run: node test/copy-ssh-gate-tests.js
+      - run: node test/door-install-tests.js
+      # the developer's one root script for the three US timers (D735A), in its test mode
+      - run: node test/us-timers-install-tests.js
+      # the school daily timers (control, 20 Dec 2026): the runner, the units and the root script in its test mode
+      - run: node test/school-daily-tests.js
+      # the developer's two root scripts for the approval inbox's own server (D289, D735A), in their test mode
+      - run: node test/inbox-server-install-tests.js
+      # the developer's root script for the approval inbox's Google sign-in (oauth2-proxy, owner 7 December 2026), in its test mode
+      - run: node test/inbox-signin-install-tests.js
+      # the developer's root script for Claude on the server through Remote Control (card server-claude, D735A), in its
+      # test mode (bash -n and shellcheck included)
+      - run: node test/server-claude-install-tests.js
+      # the no-click route (part F): the runner as 'claude' and the relay's mail, in a throwaway folder
+      - run: node test/server-claude-jobs-tests.js
+      - run: node test/door-watch-tests.js
+      # D789E: the root helper (owner-signed, allow-listed root scripts, each job once, the log sealed by root) and its one
+      # install in a throwaway folder (shellcheck included)
+      - run: node test/root-helper-tests.js
+      # R185 review of 18 Dec 2026, M1: a root script runs only code it contains and writes every name whole
+      - run: node test/root-indirect-tests.js
+      - run: node test/root-units-tests.js
+      - run: node test/root-helper-install-tests.js
+      # R185, the tester's M1 of 17 December: a removed pin counts only once root confirms it (a removal forced
+      # away before root reads it raises the urgent item for control), in real git repositories
+      - run: node test/root-pin-removal-tests.js
+      # R185: the one console paste, run word for word on a throwaway folder (dry run, install with the key made on
+      # the server, self-test, ROOT HELPER OK; each STOPPED path)
+      - run: node test/root-helper-paste-tests.js
+      # H2: the owner's own signing tool (it shows the script itself and signs the job file's exact blob bytes)
+      - run: node test/sign-root-job-tests.js
+      # the three second-route parts meet: requester request file vs the doorway's checks, signed results both ways,
+      # the pins file's key names, the heartbeat, and the unit's and root script's commands
+      - run: node test/second-route-join-tests.js
       - run: node test/example-report-tests.js
       - run: node test/governors-tests.js
       - run: node test/lead-compare-tests.js
@@ -300,6 +426,9 @@ jobs:
       # G3-10.1 the lead batch cap and the one table of spending limits (docs/SPENDING-LIMITS.txt) against the code
       # (stand-in costs: no AI, no spending)
       - run: node test/lead-batch-cap-tests.js
+      # D676C through node src/lead.js run, sheet and overlay: no AI request for school or public sector work (a
+      # stand-in claude command counts the requests; no network, no spending)
+      - run: node test/lead-no-cost-cli-tests.js
       # the overlay coverage tables, report, stop rule and searcher (D372), on stand-in runs, search and scans; it starts
       # Chromium, so it runs here, where the browser is installed (it failed in the docs job, 9 November 2026)
       - run: node test/overlay-coverage-tests.js
@@ -308,14 +437,59 @@ jobs:
       # the bot protection fallbacks (D305, ND-A103) on stand-in check pages served in the job; step 4 opens a visible
       # browser, so it runs on the virtual screen
       - run: xvfb-run -a node test/blocked-fallbacks-tests.js
+      # a real bot-protection challenge told from an ordinary page that only loads Cloudflare's own scripts (red-team
+      # 2 December 2026, M1), on stand-in pages served in the job
+      - run: node test/cf-challenge-detect-tests.js
       - run: node test/agency-tests.js
       # the agency finder's refresh step and its Companies House step, on stand-ins (D473)
       - run: node test/agency-finder-tests.js
+      - run: node test/us-contacts-safe-fetch-tests.js
+      - run: node test/us-courtlistener-only-tests.js
       # the business records reminders (MAP 3.45, ND-A70): due dates on example dates only
       - run: node test/business-records-tests.js
       # US lawsuit leads (D434): matching, the cost refusal, the email check, the call sheet; stand-ins only
       - run: node test/us-leads-tests.js
       - run: node test/us-case-list-tests.js
+      # the US case list on the UK server (D572A): sealed import, the hand-off to the audit queue, the draft's release check
+      - run: node test/us-case-server-tests.js
+      # us-cases --count: read only, counts and dates only, nothing planted leaves, nothing written (D521A)
+      - run: node test/us-cases-count-tests.js
+      # us-cases --pull: the key proof, the pull saved page by page, the re-run carried on, counts only (D521A)
+      - run: node test/us-cases-pull-tests.js
+      # us-cases --export: the public court fields only, sealed for the asking key, nothing else of a case (owner yes 13 Dec)
+      - run: node test/us-cases-export-tests.js
+      - run: node test/public-sector-list-tests.js
+      - run: node test/school-list-tests.js
+      - run: node test/school-inputs-tests.js
+      # US cases in real time (D864E): the alert mail stored once, the backup only inside its hours, the missing list,
+      # the delay, counts only
+      - run: node test/us-realtime-tests.js
+      # the daily deep sweep by date filed (D869E): the 4 December floor and the 90 days, stored cases left as they
+      # are, the delay recorded, a ledger budget stop carried on the next day, counts only (D521A)
+      - run: node test/us-deep-sweep-tests.js
+      # us-deep-sweep (D869E, R228): the sweep run once by hand with the timer's own command and the service's settings,
+      # through the shared ledger and its own share, the safe summary only, failures reported (D521A)
+      - run: node test/us-deep-sweep-once-tests.js
+      # us-cases --from-pull: the stored pulled cases through the existing docket route, nothing twice, the commit
+      # check, the options refused before any call, counts and row numbers only (D521A)
+      - run: node test/us-cases-from-pull-tests.js
+      # the US chain (D890E): new stored cases start one from-pull request (free, NVDA), an unfinished one blocks a new
+      # one, the per-run and daily caps, counts only, no sending module loaded
+      - run: node test/us-chain-tests.js
+      - run: node test/us-desktop-queue-tests.js
+      # the US chain end to end on the timers' own code path: the backup search's pull stores a case, the chain takes
+      # it into one held free Initial Audit with NVDA at the GBP 45 day figure and starts nothing at the default
+      - run: node test/us-chain-end-to-end-tests.js
+      - run: node test/us-complaint-tests.js
+      - run: node test/us-docket-url-tests.js
+      - run: node test/us-complaint-pdf-tests.js
+      - run: node test/us-case-sheet-tests.js
+      # US stage 5 (D920E, D927E): the salesperson's lead sheet (no plaintiff or attorney) and the checked hand-back
+      - run: node test/us-lead-sheet-tests.js
+      # US stage 5b (D930E): the salesperson notifications (company and folder link only, no deadline, always HELD)
+      - run: node test/us-salesperson-notify-tests.js
+      # the D718A case sheet on the docket address and pulled routes: the same writer, the opt-out list, counts only
+      - run: node test/us-case-sheet-docket-tests.js
       - run: node test/standard-law-tests.js
       # the translated client documents: catalogues complete, English unchanged, A4, the "not checked" hold
       - run: node test/i18n-tests.js
@@ -323,8 +497,47 @@ jobs:
       - run: node test/pricing-tests.js
       # the round 1 review fixes: report wording, prices, VAT, Upwork pricing, the law (no browser)
       - run: node test/report-fixes-tests.js
+      # the Initial Audit's results agree with themselves (R137, read-through of 29 November 2026): the requirement list
+      # from every page tested, one count of problems, one count of requirements not met (no browser)
+      - run: node test/initial-audit-results-tests.js
+      # the Initial Audit's summary sentences against its body (red team of 3 December 2026): the most serious problems
+      # by tier per page, the focus places of 2.4.7 and 2.4.11 and their page, the problems found with the keyboard
+      - run: node test/report-summary-counts-tests.js
+      # R138: the audit-only report's contents fit their sheet and every "Page X of N" is the PDF's sheet count, for the
+      # uk, us and upwork brands on A4 and Letter (Chromium and pdftotext make and read the PDFs)
+      - run: node test/audit-only-contents-tests.js
+      # one fault found by two checks on one element is counted once in every count of the report (test shop Initial
+      # Audit uks-mx4mtpq53b198405, 2 December 2026: 22 blocks for 13); different faults on one element stay apart (no browser)
+      - run: node test/same-fault-count-tests.js
+      - run: node test/initial-audit-wording-tests.js
+      # the comparison sheet (D808E): its price is pricing.js's for the site, A4 for the UK brand and Letter for the US
+      # brand, held in the Initial Audit report until the owner's yes, kinds in the Simple report (Chromium for the PDFs)
+      - run: node test/compare-sheet-tests.js
+      # D806E: the Initial Audit's owner order, worst-first summary, Screen reader results, R33 sentences, rerender
+      - run: node test/initial-audit-order-tests.js
+      # the red team's reading of the v2 Initial Audit report: worst first, the NVDA sales box, no unheard screen reader
+      # words, the image read by its file name, label and field on separate lines (no browser)
+      - run: node test/report-claims-tests.js
+      # the NVDA part: its record and the judge's answers come back with the documents, the AI count survives a
+      # resume, and the Screen reader results say what NVDA did on each page with every finding (no browser)
+      - run: node test/nvda-record-and-report-tests.js
+      # one fault, one tier, counted once: an NVDA finding of the same kind of check on the same element as another
+      # check's is that finding, shown with its settled category; NVDA's own different tier reported (red team F5, C5)
+      - run: node test/one-fault-one-tier-tests.js
+      # red team of the v2 test shop report (legal, price, promises): law and good practice named apart, no false
+      # promise, Not met only for Not met rows, what happens after yes (R130, R131, R108, R109, R27, R125, R124)
+      - run: node test/redteam-legal-price-tests.js
       # the before-live report faults the gate's AI review found (ND-A10): totals, WCAG titles, AAA advice (no browser)
       - run: node test/prelive-report-fixes-tests.js
+      # D642A: every client report and the free audit list blocks first, then barriers, each in its own section
+      # (Chromium for the issues view)
+      - run: node test/d642a-report-order-tests.js
+      # the full audit report made audit only (D550A, R225, D590A): no fix offer, no price, Chrome on a computer and a
+      # phone only, and the gate's audit-only rule on it (no browser)
+      - run: node test/audit-report-audit-only-tests.js
+      # the full audit report against the gate's review of the three samples (24 November 2026): totals from the criterion
+      # list, result and severity words, the key press limit, what was not tested, the documents (no browser)
+      - run: node test/audit-report-gate-review-tests.js
       # the client's own list against our audit (D211, D212)
       - run: node test/client-list-tests.js
       # every sample's figures worked out again from pricing.js; every sample page fits its sheet (pdftotext)
@@ -334,15 +547,111 @@ jobs:
       # our own sending system (D435): every guardrail, limits, DNS, health, inbox, the website under axe-core in Chromium
       # (needs the network for GOV.UK's bank holidays and the main domain's DNS), then the full simulated run on fakes
       - run: node test/sending-tests.js
+      # school term dates (SENDING-SYSTEM 17k, ND-A55, G6): recorded authorities in term only, the rest wait; offline
+      - run: node test/term-dates-tests.js
       - run: node test/sending-sim-tests.js
+      # D893E part 2: each mailbox at least a random 45 to 75 seconds between sends (drawn and recorded per send), and
+      # no two of our sends in the same second (the sender waits for a free second); the older gaps still refuse
+      - run: node test/send-gap-floor-tests.js
+      # SENDING-SYSTEM 17b: lead and agency emails as the whole message file, the look-up recorded, make-item unchanged
+      - run: node test/lead-message-file-tests.js
+      # the mailbox reader (MAP 2.6): every sending mailbox's Inbox and Junk through the real adapters on stand-ins, the
+      # main address only with its own keys, lead and job matching, one hand-over to the reply agent, restart safety
+      - run: node test/mailbox-reader-tests.js
+      # the owner's own mail servers (D722A): SMTP and IMAP adapters against local stand-in servers with test-made
+      # certificates (a bad one refused), every guardrail, uncertain never resent, Inbox and Junk read once, the region rule
+      - run: node test/own-mail-tests.js
+      # D840E: the mailbox passwords from repository secrets into the server's secrets file (never printed, no shell
+      # text can run), record-sender (D834E), a mailbox set aside, the uk-server action sending-setup; no network
+      - run: node test/sending-setup-tests.js
+      # D947E: the owner's legal records on the sending server (the uk-server action sending-legal): exactly one
+      # record-* command from the plan file, refused unless the register entry holds the owner's words and each value;
+      # never free text as his yes, never a send gate, a switch or --start-sending; no network
+      - run: node test/sending-legal-tests.js
+      # control, 20 Dec 2026: the mailbox sign-in check alone (the uk-server action check-mail), read only
+      - run: node test/check-mail-run-tests.js
+      - run: node test/queue-initial-guard-tests.js
+      - run: node test/server-group-wait-tests.js
+      - run: node test/statement-batches-tests.js
+      - run: node test/desktop-audit-queue-tests.js
+      # the school statement campaigns statement-email1 and statement-ab in the sending config (G8 "unknown campaign"
+      # until then): record-campaigns, its dry run, never overwritten, never above a fixed limit; nothing sent
+      - run: node test/sending-campaigns-tests.js
+      # D740A: all 5 mailboxes of a domain send from day 1 under the same per-domain warm-up cap, and the sending
+      # system's only daily website check is the light one (https, a valid certificate); stand-in fetcher, no network
+      - run: node test/d740a-sending-tests.js
+      # D881E: wcag-accessibility.com (already warmed up) starts at the D706A top step, 200 a day, 40 a mailbox; every guard kept
+      - run: node test/d881e-warmed-tests.js
+      # client mail from the main domain (ND-A46): ready only, approved bytes only, opt-out at the send, never twice
+      - run: node test/client-mail-tests.js
       # each site's demo on its own sample.delivery sub-domain (D499A, D500A): publish, the login, restart safety, the
       # day 10 reminder through the gate, the day 14 deletion checked by fetching, paid kept; a stand-in cPanel, no network
       - run: node test/demo-host-tests.js
       # the reply agent (ND-A47, MAP 3.4): drafts only, through the gate, for the owner's signed click; fixtures only
       - run: node test/reply-agent-tests.js
+      # standard school replies answered without the owner's click (D894E): strict classifier, the starter held for the
+      # approver session, the sequence stop; fixtures only, nothing sent
+      - run: node test/reply-auto-tests.js
+      # the yes cover with its starter files (owner, 7 Dec 2026): only that cover may carry files, exactly those recorded
+      # with their sha-256 when held; the cover and email 3 only on the owner's own click; fixtures only, nothing sent
+      - run: node test/reply-cover-tests.js
+      # the school statement emails at send time (red team G1): replies, opt-outs and contact read again at the last look,
+      # unreadable records and a stale reader hold, the starter machinery for email 1, the false result pause, email 2
+      # and 3 tied to the one before, uncertain sends counted, auto-acknowledgements; stand-ins on 127.0.0.1, nothing sent
+      - run: node test/statement-send-tests.js
+      # the school statement emails' volume and readiness (red team G3): 100 a day and the lower limit, 3 a day per authority,
+      # mail system and trust, room kept for replies, the yes backlog, a mailbox's first day, the local authority step
+      # refused, term dates and edges, DMARC posture, the daily report, complaint signals; stand-ins, nothing sent
+      - run: node test/statement-capacity-tests.js
+      # the A or B statement email at send time (the A or B tool's piece P4): its own id pattern, only inside an
+      # approver-signed batch, every stop of emails 1 and 2, one A or B per school ever, none beside emails 1 to 3, no
+      # follow-up, counted in the caps with week 1 at 40 a day, any audit job for the school still refuses (no
+      # exception), a reply to A or B as its own kind; stand-ins on 127.0.0.1, nothing sent
+      - run: node test/statement-ab-send-tests.js
+      # the public body statement emails' send path (D932E; src/sending/public-body-send.js PB0 to PB7, the item maker
+      # tools/public-body-send.mjs): the owner's wording yes closed for every email (nothing made, the sender refuses),
+      # its own ids never matching a school's, each send-time stop with its own case, the real sender (dry run) on
+      # stand-ins; nothing sent
+      - run: node test/public-body-send-tests.js
+      # the A or B statement email's daily run (tools/statement-ab.mjs; owner 04:15 and 04:28 UTC 8 Dec 2026): routed on
+      # the Statement Only Audit row alone, no audit queued, A and B made with their ids, could not be checked on its own
+      # list with no retry, nothing reaches the sender without the approver's signed batch, a restart repeats nothing,
+      # the approver's click in the approval inbox; stand-ins, nothing sent
+      - run: node test/statement-ab-run-tests.js
+      # the email 1 samples (R153 (b)): the server runs only the held-text writer, the first 3 due email 1 as samples
+      # with the head's name and the owner's spacing, back only by the sealed fetch; nothing sent or queued (stand-ins)
+      - run: node test/email1-samples-tests.js
+      # why a phases email1-samples run failed, as a fixed code (control, 13 Dec 2026): the writer's reason line for each
+      # exit 3 path, kept in the request record and shown by status, never free text; the picker's error kind
+      - run: node test/phases-why-tests.js
+      # the email 1 release step (tools/statement-email1.mjs; control's mail 20261212-194952; D887E, D912E, D908E): the
+      # approved text word for word, NOT LINKED under 48 hours only, once per school, the baseline hold, every hold and
+      # cap kept, the owner's signed batch (E1-4) and the approved wording made again (E1-5) at send time, the approval
+      # inbox item and its copy, the dry run and the server action; stand-ins, nothing sent
+      - run: node test/statement-email1-tests.js
+      # the D908E press-release baseline saver (tools/press-baseline.mjs; Part B): counts per area only, never overwritten,
+      # nothing saved after a school statement email send record or on an unchecked or stale school, the server phase
+      - run: node test/press-baseline-tests.js
+      # a lead-scan check found wrong (MAP 3.2, INCIDENTS 5): its unsent emails held and remade, corrections drafted
+      # for the owner's signed click, never to an opt-out; stand-ins only, nothing sent
+      - run: node test/false-check-correction-tests.js
       # client approvals only through a one-use signed link (ND-A69, ND-A16): monitoring, R108 wording, the terms;
       # an email "I approve" or a typed name never counts; a test approval key in a marked folder only
       - run: node test/client-approvals-tests.js
+      # the approval inbox (SENDING-SYSTEM 17f, ND-A39, ND-A40, D292): one click signs exactly the records the sender,
+      # the purchase, the resume and the gate check; 127.0.0.1 only behind the sign-in proxy's secret; stand-ins only
+      - run: node test/approval-inbox-tests.js
+      # the sending timetable's server units (SENDING-SYSTEM 17g): commands, times, the audit user, dry run before live
+      - run: node test/sending-timetable-tests.js
+      # the agent starter (SENDING-SYSTEM 17g): one session per open request, never twice, the usage budget; stand-ins only
+      - run: node test/agent-starter-tests.js
+      # the sending server's own parts (SENDING-SYSTEM 17g, 17f): blocklist look-ups only through our resolver (unbound),
+      # each mta-sts.<domain> served by nginx with exactly the code's policy, the inbox's D292 sweep on a timer and a
+      # withdrawn email never sent; stand-ins only, nothing installed
+      - run: node test/sending-server-bits-tests.js
+      # the copy between the sending server and the approval inbox's own server (D289, 17f): exactly the files the
+      # inbox reads, a half-copied snapshot never read, only signed clicks back, no line twice; stand-ins only
+      - run: node test/inbox-copy-tests.js
       # the public sector lead list: office mailboxes and the contact route, data/leads/ only, lawBasis (D379), the
       # downloader, builder and statement reader with every live-site safeguard (independent review, 9 Nov 2026)
       - run: node test/public-sector-tests.js
@@ -361,9 +670,24 @@ jobs:
       - run: node test/onboard-tests.js
       # ND-A53: the Getting started pack from the recorded payment, once per job (example jobs and payments, gate machine checks only)
       - run: A11Y_GATE_AI=off node test/payment-pack-tests.js
+      - run: A11Y_GATE_AI=off node test/onboarding-ready-tests.js
+      # ND-A20: the order page, Stripe payment (a stand-in on the runner, no key), the receipt and the start of the paid audit
+      - run: A11Y_GATE_AI=off node test/order-tests.js
+      - run: node test/test-login-tests.js
+      # D681A: the invoice by hand from the job's own quote, its number register, and its payment queuing the full audit
+      - run: A11Y_GATE_AI=off node test/invoice-tests.js
+      - run: A11Y_GATE_AI=off node test/pay-any-way-tests.js
       - run: node test/handover-tests.js
       - run: node test/lang-tests.js
       - run: node test/dawn-like-tests.js
+      # a page that never goes quiet on the network (a picture asked for 5 times a second): in the Simple Initial Audit and
+      # the Initial Audit (lean), Chromium only, the interactions check's page loads end once only the repeating request is
+      # left (school run, 4 December 2026; owner 5 December 2026, D837E). Test 0 also checks, in this Chromium job, that
+      # the Full Audit, the full and upgraded free audits, Firefox and WebKit (their names faked) keep the old waits
+      - run: node test/settle-repeating-traffic-tests.js
+      # D837E: only the lean free audit (the Initial Audit) passes fastSettle; the full and upgraded sizes do not, and a
+      # resumed run keeps the value saved in its own options
+      - run: A11Y_GATE_AI=off node test/free-audit-fast-settle-tests.js
       - run: node test/parity-tests.js
       - run: node test/aaa-more-tests.js
       - run: node test/beyond-law-tests.js
@@ -375,6 +699,9 @@ jobs:
       - run: node test/overlay-evidence-tests.js
       - run: node addons/emails/test/views-tests.js
       - run: node addons/screenreader/test/remote-tests.js
+      # the Initial Audit's NVDA pass on every page tested, split over several machines at once: each shard saved, a
+      # restart never starting or paying for a shard twice, the join in page order, each shard's minutes, times and cost
+      - run: node addons/screenreader/test/shards-tests.js
       # GitHub runs that could not be deleted: recorded, retried at the hand-over and by the sweep, alerted (ND-A142C)
       - run: node test/run-deletions-tests.js
       # TalkBack, the optional third screen reader (stand-in adb, log and Chrome; off by default until proved)
@@ -387,9 +714,23 @@ jobs:
       - run: node test/models-tests.js
       # the paid-work queue (ND-A45, D508C): paid work first, payment held (D325), unpaid within the day's budget
       - run: node test/work-queue-tests.js
+      # D716A: free audits run side by side as far as the measured server allows, wait only when it does not, never
+      # beside the test shop's audit (stand-in measurement and audit program)
+      - run: node test/queue-capacity-tests.js
+      - run: node test/queue-stop-tests.js
+      # D769E (plan step 5a): the NVDA proof's stand-in site, a copy of the benchmark shop with no real form, on a host
+      # outside our own test hosts so its NVDA runs take the client's route
+      - run: node test/nvda-proof-site-tests.js
+      # D771E, D735A: the UK server's prepared proof script (tools/server/proof-split-run.sh) run under stand-ins for
+      # systemctl, systemd-run, pgrep, free and git: the order of its calls, every stop puts back what it held,
+      # --restore, the memory ceiling, the 1-job and 2-job pass rules, the secrets check, no audit command as root
+      - run: node test/proof-split-run-tests.js
       # D365, D366 the AI route switch: paid audits on the API key; our own tests on the included API credits, then
       # Claude Code on the subscription (stand-ins only, nothing spent)
       - run: node test/ai-route-tests.js
+      # D688A the cost report: the included credits counted from Anthropic's own report (stand-in server; under the
+      # limit used, at the limit refused, no key, failed or old report refused, paid and business work never affected)
+      - run: node test/credit-report-tests.js
       # round 3 of the AI route review: every entry point names its site (finding 3); the screen reader's borderline
       # cases judged on the audit machine, never on the GitHub machines (finding 4); media and picture answers saved as
       # they arrive and reused on a resume (finding 8)
@@ -417,14 +758,23 @@ jobs:
       - run: node test/backup-tests.js
       # ND-A43 the timetable and the watch that each timed job ran (example run records; no network)
       - run: node test/job-watch-tests.js
+      # ND-A114 the hourly sample.delivery agent and the daily demo host agent: their server timers, timetable lines and
+      # run records, read by the watch (both agents run for real in temporary folders; no network)
+      - run: node test/sample-delivery-server-tests.js
+      # R227 the full audit of the home page before and after the offer section: the compare tool on example audit folders
+      - run: node test/sample-delivery-full-audit-tests.js
+      # the receiver's settings with nothing secret in them (ip_salt auto, made once on the host), on PHP's own server
+      - run: node test/sample-delivery-config-tests.js
+      # the go-live's checks: website.sample.delivery against the kept crawl after the switch; shop-test as our own test host
+      - run: node test/sample-delivery-golive-tests.js
+      # the wildcard certificate for client copies through acme-dns (control, 15 Nov 2026): the hook against a stand-in API,
+      # copies-cert.sh's routes with a stand-in certbot (no network, no real certificate)
+      - run: node test/acme-dns-tests.js
       # ND-A65 the exchange-rate warning (stand-in rate files, no network)
       - run: node test/fx-check-tests.js
       # D353, D354, D355 the split full audit on a stand-in GitHub: the plan, the funds check, a split audit equal to a
       # single-machine one, a failed part resumed alone (no network, no browser, no AI)
       - run: node test/audit-split-tests.js
-      # the test shards (tools/test-shards.mjs): every step of this workflow in exactly one shard, the gate's browser runs
-      # split into parts that together are the whole gate, and a step it cannot read stops the plan (R227)
-      - run: node test/test-shards-tests.js
       # D521A: a client's pages never go to a public repository; every path that sends to GitHub asks the one rule
       - run: node test/public-repo-rule-tests.js
       - run: node test/live-checkout-tests.js
@@ -435,8 +785,25 @@ jobs:
       # the quality gate and learning loop (D204): its rules, figures, AI review with a stand-in model, lessons log,
       # and every send path refusing an un-gated document (no browser, no network; reads PDFs with pdftotext)
       - run: node test/gate-tests.js
+      # D683A: the summary by type, browser and device (src/report/type-summary.js): every combination, "not tested" where
+      # nothing was, counts equal to the findings list, documents as their own types, and its gate check (no browser)
+      - run: node test/type-summary-tests.js
+      - run: node test/wording-approvals-d807e-tests.js
+      # the Initial Audit wording the gate held on 4 December 2026 (uks-mx8lv62t1d266c53), fixed at source (no browser)
+      - run: node test/gate-wording-fixes-tests.js
+      - run: node test/org-type-tests.js
+      - run: node test/tool-comparison-tests.js
+      - run: node test/placeholder-address-tests.js
+      - run: node test/acr-answer-form-tests.js
+      - run: node test/acr-checks-wording-tests.js
       - run: node test/gate-send-tests.js
       - run: node test/gate-signed-tests.js
+      # the reviewer's memory (I27, D376), the kept documents (I25) and D569A (only real errors hold; house style
+      # reports): a stand-in reviewer, no browser, no network
+      - run: node test/gate-memory-tests.js
+      - run: node test/gate-kept-tests.js
+      - run: node test/gate-taste-tests.js
+      - run: node test/gate-advisory-tests.js
       # the approved comparison list runner (ND-A104): the owner's signed click on the list, one site at a time, list B's
       # backups, the daily summary lines and restarts; stand-in lists and runners only (no browser, no network, no AI)
       - run: node test/run-approved-tests.js
@@ -455,6 +822,18 @@ jobs:
       - run: node test/webaim-email-tests.js
       # the draft heads of terms for the solicitor: style, numbering, section 8, replaced wording (D249 to D259)
       - run: node test/heads-of-terms-tests.js
+      # tools/quick-local.mjs (the quick job's steps read from this file, run before a push), on a planted workflow
+      - run: node test/quick-local-tests.js
+      # the claims scorecard (owner, 16 November 2026): every claim of the proposal measured from the records, never invented
+      - run: node test/claims-scorecard-tests.js
+      # the 21 saved market-tool runs scored again with today's key (M4): pages proved the same, past scores kept, all or nothing
+      - run: node test/rescore-saved-tests.js
+      # the claims record writers (M10): each record WRITTEN only from files on record, else NOT YET with the reason
+      - run: node test/claims-records-tests.js
+      # owner D816E: autocomplete="off" alone on a password box is a 1.3.5 barrier, not 3.3.8 (paste blocking stays 3.3.8,
+      # F109); owner D815E: the Initial Accessibility Audit's out-of-scope shape or position faults are scored as not
+      # tested, never missed, and a full audit still misses them (the page check in Chromium on the shop's local copy)
+      - run: node test/autocomplete-and-initial-scope-tests.js
 
   # the benchmark shop (D241, D242), in its own job since its browser sweeps grew (rounds 12 to 16: reflow, text
   # spacing, hover, contrast in every state, menus open, every control and form used, timers run on): about 20 to 25
@@ -467,7 +846,12 @@ jobs:
     # not on a push: the full set runs on a pull request, by hand, or in the public copy after each push (D315, D358)
     if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
-    timeout-minutes: 60
+    # the benchmark shop tests, in three jobs since Tests run 44319372831 (18 November 2026): its 17 steps take about
+    # 120 minutes (benchmark-shop 28.8 on GitHub, the rest measured on a cloud machine), never run in full since the
+    # shop tests failed first; no test left out; tools/check-tests-listed.mjs checks each limit against
+    # docs/review/CI-STEP-MINUTES.json. This job: about 62 minutes since the D711A replay of the three server runs
+    # (14.4 on GitHub, Tests run 45408053319, which cut the job at 60 with its last step unrun)
+    timeout-minutes: 75
     steps:
       - uses: actions/checkout@v4
         with:
@@ -485,17 +869,86 @@ jobs:
       # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
       - run: node tools/font-set.mjs --install
       - run: node test/benchmark-shop-tests.js
+      # answer key 24 (16 November 2026): every entry exists on its page and each found or widened fault fails there
+      - run: node test/answer-key-v24-tests.js
+      # the first full audit of our own test shop on the UK server (tools/server/shop-audit.mjs; docs/SERVER-RUNBOOK-2026-11-17.txt):
+      # the preflight's shop, runner and route checks, the worker that saves and reuses every step, the deploy job's
+      # steps, and the existing scorer on a small audit folder (its locate step opens Chromium and WebKit)
+      - run: node test/uk-server-shop-tests.js
+      # the test shop audit stopped by command (tools/server/shop-audit.mjs stopShopAudit, uk-runner stop, uk-server
+      # shop-audit --stop): real stand-in processes stopped, nothing else touched, a stopped run never shown complete
+      - run: node test/shop-audit-stop-tests.js
+      # false alarms of the interaction add-on fixed at the check (group IX, D584A; docs/review/fa-cases/IX.txt): each
+      # ledger case gives no definite failure, each true planted fault of the same checks is still found, and a tab
+      # that is not on its page never gets a verdict; Chromium, Firefox and WebKit on the shop's local copy
+      - run: node test/fa-ix-tests.js
+      # false-alarm group SR1 (D584A): the ledger's open TalkBack patterns give no failure, the true faults of the same
+      # checks are still found, and every recorded speech gives the findings of before the fix (docs/review/fa-cases/SR1.txt)
+      - run: node test/fa-sr1-tests.js
+      # false alarms of the screen reader role check, group SR2 (D581A, D584A): every case of docs/review/fa-cases/SR2.txt
+      # (46 ledger patterns that must give no finding; the planted faults, clean twins and guard cases that must stay)
+      - run: node test/fa-sr2-tests.js
+      # a control the screen reader says with no name is rated as the page scan rates it (a field is a barrier, an
+      # unnamed buy or pay button still a block): test shop Initial Audit uks-mx4mtpq53b198405, "edit, blank" (Chromium)
+      - run: node test/sr-no-name-tier-tests.js
+      # false alarms of the three server runs fixed at their checks (D711A): the words NVDA and TalkBack said on every page
+      # replayed, each judged false alarm gone, nothing else changed, no planted fault lost
+      - run: node test/fa-server-runs-tests.js
+      # the client hold (D711A): a client finding that matches a known false-alarm pattern exactly is held for two judges
+      - run: node test/fa-server-runs-guard-tests.js
+      - run: node test/hold-false-alarms-tests.js
+      # learning pass 2, group B (forms, checkout and errors; D351, D359, D360, D426): each miss turned into a rule change
+      # and proved on the shop's local pages with a clean page (docs/benchmark/ours/LEARN-PASS-2-GROUP-B.txt), Chromium desktop
+      - run: node test/learn-pass2-group-b-tests.js
+      # the test shop Initial Audit's missed barriers, group A (2 December 2026: every place of a problem named
+      # on its page, another player's transcript, an error message that names no field), each with
+      # its clean twins, Chromium desktop on the shop's local copy
+      - run: node test/missed-barriers-a-tests.js
+      # page 1 of the test shop Initial Audit (run uks-mx4mtpq53b198405, 2 December 2026): the two false "Service denied"
+      # items fixed at the journey (back to the top really is the top; a video's own controls are not a trap; the basket
+      # check judges what the add put there), with a real trap and a wrong colour or size still found; Chromium desktop
+      - run: node test/page1-basket-false-tests.js
+      # the orientation test: a status message that went by itself while the page was turned is not content missing in
+      # landscape (test shop Initial Audit uks-mx4mtpq53b198405, order-tracking); the planted orientation fault and its clean twin kept (Chromium)
+      - run: node test/orientation-turn-toast-tests.js
+
+  # the benchmark shop tests, second part (split from benchmark, Tests run 44319372831): learning pass 1, learning pass
+  # 2 groups A and D, task 2 briefs and group MISC, about 41 minutes
+  benchmark2:
+    needs: changed
+    # not on a push: the full set runs on a pull request, by hand, or in the public copy after each push (D315, D358)
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    # about 41 minutes measured (docs/review/CI-STEP-MINUTES.json)
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Jasong-ithub/accessibility-full-tool
+          ref: ${{ needs.changed.outputs.sha }}
+          token: ${{ secrets.TOOL_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # (learning pass 1 tests run the keyboard and target size checks in Firefox and Safari too)
+      - run: npx playwright install --with-deps chromium firefox webkit
+      # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
+      - run: node tools/font-set.mjs --install
       # learning pass 1 (D351, D359, D360): each miss and false alarm of our own audit on the shop, turned into a rule
       # change and proved on the shop's local pages with its clean twin (docs/benchmark/ours/LEARN-PASS-1.txt), Chromium,
       # with Firefox and Safari for the keyboard and target size checks
       - run: node test/learn-pass1-tests.js
-      # learning pass 2, group B (forms, checkout and errors; D351, D359, D360, D426): each miss turned into a rule change
-      # and proved on the shop's local pages with a clean page (docs/benchmark/ours/LEARN-PASS-2-GROUP-B.txt), Chromium desktop
-      - run: node test/learn-pass2-group-b-tests.js
       # task 2 briefs (11 November 2026): required-colour-only 1.4.1 only, 3.3.2 only for fields with no visible words
       # (form test and checkout journey), the timing watch leaves out a status message that comes and goes; each with
       # its clean twin and the planted faults still found, Chromium desktop and the watch's phone pass
       - run: node test/task2-briefs-tests.js
+      # false-alarm cases of group MISC (docs/review/fa-cases/MISC.txt; D581A, D584A): each recorded false alarm and
+      # each fault filed in the wrong place gives nothing wrong, with every planted fault of the same check still found
+      # and every clean twin silent; the shop's local pages and small fixtures, Chromium, and WebKit for its file viewer
+      - run: node test/fa-misc-tests.js
       # learning pass 2, group A (D351, D359, D360, D426): the keyboard, focus and interaction faults the clean re-audit
       # missed (docs/benchmark/ours/LEARN-PASS-2-GROUP-A.txt), each proved on the shop's local pages with a clean page,
       # Chromium desktop
@@ -504,15 +957,45 @@ jobs:
       # missed (docs/benchmark/ours/LEARN-PASS-2-GROUP-D.txt), each proved on the shop's local pages with a clean page,
       # Chromium desktop
       - run: node test/learn-pass2-group-d-tests.js
+
+  # the benchmark shop tests, third part (split from benchmark, Tests run 44319372831): learning pass 2 group C and the
+  # rest, the category tests, the unmatched targets and the online catalogue check, about 33 minutes
+  benchmark3:
+    needs: changed
+    # not on a push: the full set runs on a pull request, by hand, or in the public copy after each push (D315, D358)
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    # about 33 minutes measured (docs/review/CI-STEP-MINUTES.json)
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Jasong-ithub/accessibility-full-tool
+          ref: ${{ needs.changed.outputs.sha }}
+          token: ${{ secrets.TOOL_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # (learning pass 1 tests run the keyboard and target size checks in Firefox and Safari too)
+      - run: npx playwright install --with-deps chromium firefox webkit
+      # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
+      - run: node tools/font-set.mjs --install
       # learning pass 2, group C (visual, content, structure and consistency; D426 Chrome desktop only): each miss turned
       # into a rule change and proved on the shop's local pages with a clean page (docs/benchmark/ours/LEARN-PASS-2-GROUP-C.txt)
       - run: node test/learn-pass2-group-c-tests.js
       # learning pass 2 (D351, D359, D360, D426): the clean re-audit's misses (docs/benchmark/ours/LEARN-PASS-2.txt),
       # each proved on the shop's local pages with a clean page, Chromium desktop
       - run: node test/learn-pass2-tests.js
-      # D496A: FAULT-048 (script blinking) and FAULT-049 (caption accuracy needs speech to text, checked before the audit),
-      # each on the shop's local page and a clean twin
+      # D496A: two of the benchmark shop's faults, each on the shop's local page and a clean twin (no fault number or
+      # kind is named here: this file is copied to the public test sites repository, D535C)
       - run: node test/d496a-faults-tests.js
+      # barriers the Initial Audit of 1 December 2026 missed (contrast under a pop-up layer, a focus outline cut off by its
+      # card, colour alone, a table drawn as a picture, a silent video's words), each on the shop's local page with a
+      # clean twin, Chromium desktop and ffmpeg
+      - run: node test/missed-barriers-b-tests.js
       # the category of each finding in its context (D377), against the answer key's tiers (one step in Chromium, so it
       # runs here, where Chromium is installed, not on every push)
       - run: node test/category-tests.js
@@ -522,27 +1005,179 @@ jobs:
       # the catalogue against w3.org as it is now (D373): fails when W3C has added or changed a way to fail
       - run: node tools/catalogue/check.mjs --online
 
+  # sample.delivery (owner, 11 November 2026): the benchmark shop with the offer section on its home page only. The
+  # offline proof (every other file byte for byte, every answer key entry and home page element where it was, the same
+  # score), the browser proof (axe and our own scanner on the home page before and after, in Chromium, Firefox and
+  # WebKit), the PHP receiver on PHP's own server (PHP is on the runner), the results reader and the drafted reply
+  # through the quality gate's machine rules
+  sampledelivery:
+    needs: changed
+    # by hand only, like the benchmark job: our scanner runs 6 to 12 times (60 to 100 minutes), and GitHub's minutes in
+    # this private repository are paid (control, 15 November 2026: tests run locally, no new job on pull requests). Its
+    # usual place is the UK server, which has all three browsers (docs/sample-delivery/GO-LIVE.md A2)
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 120
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Jasong-ithub/accessibility-full-tool
+          ref: ${{ needs.changed.outputs.sha }}
+          token: ${{ secrets.TOOL_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      - run: node tools/font-set.mjs --install
+      # Apache with PHP, so the web root's .htaccess rules are tested as on the host
+      - run: sudo apt-get update -q && sudo apt-get install -y -q apache2 libapache2-mod-php
+      - run: php -v
+      - run: node test/sample-delivery-tests.js
+
+  # the move of the WordPress site on sample.delivery to website.sample.delivery, then the shop on the main domain
+  # (D469): every step end to end against a stand-in cPanel, a real MariaDB (a service container, no password) and the
+  # real migration helper on PHP's own server
+  samplemigrate:
+    needs: changed
+    # by hand only (control, 15 November 2026: paid minutes; tests run locally, where a MariaDB is at hand)
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    services:
+      mariadb:
+        image: mariadb:10.11
+        env:
+          MARIADB_ALLOW_EMPTY_ROOT_PASSWORD: 'yes'
+        ports:
+          - 3306:3306
+        options: >-
+          --health-cmd "healthcheck.sh --connect --innodb_initialized"
+          --health-interval 5s --health-timeout 5s --health-retries 30
+    env:
+      A11Y_TEST_MYSQL: '127.0.0.1:3306:root:'
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Jasong-ithub/accessibility-full-tool
+          ref: ${{ needs.changed.outputs.sha }}
+          token: ${{ secrets.TOOL_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # the MariaDB client and dump (the runner's MySQL 8 dump cannot read MariaDB); PHP and unzip are on the runner
+      - run: sudo apt-get update -q && sudo apt-get install -y -q mariadb-client
+      - run: php -v && unzip -v | head -1
+      - run: node test/sample-delivery-migrate-tests.js
+
+  # The false-alarm cases by check group (D581A, D584A; docs/review/FALSE-ALARM-FIXER-BRIEF.txt): each open false-alarm
+  # pattern of the findings ledger gives no definite failure and every true fault of the same checks is still found.
+  # Group KB (docs/review/fa-cases/KB.txt): the keyboard checks on the shop's local pages, the real-site gate pages and
+  # made pages, in all five views (Chromium, Firefox, WebKit, WebKit as a phone and as a tablet), about 25 minutes.
+  falsealarms:
+    needs: changed
+    # not on a push: the full set runs on a pull request, by hand, or in the public copy after each push (D315, D358)
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Jasong-ithub/accessibility-full-tool
+          ref: ${{ needs.changed.outputs.sha }}
+          token: ${{ secrets.TOOL_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
+      - run: node tools/font-set.mjs --install
+      - run: node test/fa-kb-tests.js
+      # the 571 unmatched findings of the 12 November run: the core keyboard check's false alarms stay fixed and its
+      # true faults stay found (docs/benchmark/ours/unmatched-571-2026-11-18.txt)
+      - run: node test/unmatched-571-tests.js
+
+  # false-alarm cases of group TM, the timing add-on (docs/review/fa-cases/TM.txt; D581A, D584A, D555A): every
+  # recorded false alarm of the tm- checks gives no definite failure and every planted fault of the same checks is
+  # still found, on the shop's local pages and the real-site gate's live-data.html, through the add-on's own runner
+  fatm:
+    needs: changed
+    # not on a push: on a pull request or by hand (D315, D350); the public copy of the suite runs it free (D358)
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 90
+    # one job per browser run; now Chromium at computer width and as a phone only (owner via control, 16 November
+    # 2026 01:25 UTC: "scope now is Chrome only, desktop and phone views"); the Firefox and WebKit runs are final test
+    # only (FA_TM_FINAL=1 with FA_TM_RUNS=firefox, webkit, webkit-phone or webkit-tablet). Each under 60 minutes on 4
+    # processors, so on this private repository about USD 0.72 (2 jobs, USD 0.006 a minute; USD 1.08 at the 90 minute limit)
+    strategy:
+      fail-fast: false
+      matrix:
+        run: [chromium, chromium-phone]
+    env:
+      FA_TM_RUNS: ${{ matrix.run }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Jasong-ithub/accessibility-full-tool
+          ref: ${{ needs.changed.outputs.sha }}
+          token: ${{ secrets.TOOL_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
+      - run: node tools/font-set.mjs --install
+      - run: node test/fa-tm-tests.js
+
   # the real-site gate for learned rules (D391, review of learning pass 1): on every page of
   # test/fixtures/realsite-gate/ (common real-site patterns, each correct under W3C's documents) no rule may give a
   # definite failure, the core page tests and the content, interaction, timing, media, visual and keyboard add-ons run
   # in every browser run of the full audit
   realsitegate:
     needs: changed
-    # not on a push: on a pull request or by hand (Actions tab, Run workflow), D315 and D350; the public copy of the
-    # suite runs it free (D358)
-    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    # ONLY WHERE IT IS FREE: the public copy of the suite runs it (by hand or on its scheduled runs, D358), never this
+    # private repository, whose minutes are paid. The 45 jobs below are about 25 to 30 runner-hours a run, and running
+    # them here waits for a recorded decision with that cost (review of cb50b3379, finding M2: none is recorded). Here
+    # it would start only by hand (D315, D350), and the private-repository guard stops even that.
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch' && github.event.repository.private == false)
     runs-on: ubuntu-24.04
-    timeout-minutes: 120
-    # one job per browser run of the full audit, together every run (R227); each about 90 minutes since the keyboard
-    # add-on joined the gate (the Chromium run took 88 minutes on 10 November 2026, learning pass 2, group A), so a run on
-    # this private repository costs about USD 2.70 (5 jobs at about 90 minutes, USD 0.006 a minute), within the
-    # 120 minute job limit
+    # IN SHARDS (Tests runs 44209813262, 44289207776 and 44319372831, 18 November 2026): one browser run of the gate
+    # is about 4 to 5 hours of work on one machine (61 pages, each with the core scan and seven add-ons; the timing
+    # add-on alone watches each page for about 2 minutes), so every single job per browser was cut at its limit with
+    # no failure printed. Nothing hung: the results each job kept show the pages going by, about 70 seconds a page for
+    # the core scan and content add-on in Chromium and about 33 in the other runs. Each browser run is now split into
+    # 8 shards of about 8 pages (tools/realsite-gate.mjs shardOf: shard k tests every 8th page from the k-th), every
+    # page in exactly one shard, every part run on every page of its shard, and one "cross" part that runs the parts
+    # comparing pages with each other (the timing add-on's consistency comparison for 3.2.3, 3.2.4 and 3.2.6, its
+    # other ways to find a page for 2.4.5 and its checkout walk, and the media add-on's grouping) once over every
+    # page, so no comparison between pages is lost to the split (review of cb50b3379, finding M1). Together every part
+    # on every page and every comparison over all pages (R227: nothing left out, only spread over more machines).
+    # About 40 minutes a shard, so 60 minutes is the limit; 45 jobs, about 25 to 30 runner-hours a run.
+    # test/realsite-gate-tests.js checks that this matrix runs every shard for every browser run, and
+    # test/realsite-gate-cross-tests.js that the shards and the cross part give each cross-page part every pair of pages.
+    timeout-minutes: 60
+    # one job per browser run of the full audit and part of the split, together every run and every page (R227)
     strategy:
       fail-fast: false
       matrix:
         run: [chromium, firefox, webkit, webkit-phone, webkit-tablet]
+        shard: [1, 2, 3, 4, 5, 6, 7, 8, cross]
     env:
       A11Y_GATE_RUNS: ${{ matrix.run }}
+      # "k/8" for shard k; "cross" for the cross-page parts over every page
+      A11Y_GATE_SHARD: ${{ matrix.shard == 'cross' && 'cross' || format('{0}/8', matrix.shard) }}
     steps:
       - uses: actions/checkout@v4
         with:
@@ -563,7 +1198,7 @@ jobs:
       - if: always()
         uses: actions/upload-artifact@v4
         with:
-          name: realsite-gate-${{ matrix.run }}
+          name: realsite-gate-${{ matrix.run }}-${{ matrix.shard }}
           path: scans/realsite-gate/
           if-no-files-found: warn
 
@@ -592,6 +1227,14 @@ jobs:
       - run: npm ci
       - run: node test/benchmark-tools-tests.js
       - run: node test/benchmark-scorer-fixes-tests.js
+      # D642A: blocks and barriers can never be missed (the scorer, the fix result, the test-shop pass condition)
+      - run: node test/d642a-gate-tests.js
+      # D642A gate extended for our own audit (each Chromium view, published copy, categories, versions; D642A-GATE-EXTEND.txt)
+      - run: node test/d642a-gate-extend-tests.js
+      # D642A gate, finding 8: the results' own findings are checked as well as the stability runs (D642A-FIX8-CASES.txt)
+      - run: node test/d642a-fix8-tests.js
+      # D642A gate finding 9: the N runs must be at least 3 distinct runs (D642A-FIX9-CASES.txt)
+      - run: node test/d642a-fix9-tests.js
 
   monitor:
     needs: changed
@@ -632,7 +1275,11 @@ jobs:
     # not on a push: the full set runs on a pull request, by hand, or in the public copy after each push (D315, D358)
     if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
     runs-on: ubuntu-24.04
-    timeout-minutes: 70
+    # (in two jobs since Tests run 44319372831, 18 November 2026: the one addons job was cut at its 70 minutes with 9
+    # tests never run; nothing hung, the steps it ran took 69 minutes. This half took 42 minutes there: the interaction
+    # tests to the visual add-on's not-tested tests, and the keyboard add-on's; addons2 runs the rest. No test is left
+    # out. tools/check-tests-listed.mjs checks each job's limit against docs/review/CI-STEP-MINUTES.json.)
+    timeout-minutes: 60
     steps:
       - uses: actions/checkout@v4
         with:
@@ -658,6 +1305,18 @@ jobs:
       - run: sudo python3 -m pip install --break-system-packages python-docx
       - run: node addons/interaction/test/run-tests.js
       - run: node addons/media/test/run-tests.js
+      # the Simple Initial Audit's media option changes no other audit (D778E review H2): our shop's podcast page judged
+      # without the option exactly as the base code judged it, and with it the new transcript rules; under a minute
+      - run: node test/simple-media-option-tests.js
+      # the Quick Audit's kept sections of the core page scan (D848E, re-review L-c): on our shop's store-finder page
+      # they find the player that plays by itself and report exactly what they report inside the whole scan; under a minute
+      - run: node test/quick-audit-real-tests.js
+      # the Simple Initial Audit's visual parts and its scheduling by unit (5 December 2026), on our own test shop: the
+      # part list gives exactly the 1.4.10 findings of the tests run in full, and by unit and by page see the same kinds
+      - run: node test/simple-visual-parts-tests.js
+      # the Simple Initial Audit measurement (D854E), real on our own fixture site at 127.0.0.1 (about a minute): every
+      # kind looked for on every page, an erroring unit not checked; the sweet spot table's maths on hand-made files
+      - run: node test/sweet-spot-tests.js
       - run: node addons/media/test/batch4-tests.js
       - run: node addons/media/test/drafts-tests.js
       - run: node addons/judgement/test/run-tests.js
@@ -672,8 +1331,63 @@ jobs:
       - run: node addons/visual/test/not-tested-tests.js
       - run: node addons/keyboard/test/run-tests.js
       - run: node addons/keyboard/test/batch2-tests.js
+      # 2.5.7 on our own test shop: a drag handle moved by a page-level listener (scoring of run uks-mx4mtpq53b198405, item 5)
+      - run: node addons/keyboard/test/drag-shop-tests.js
+      # a site that answers 403 to a repeat load of the same page (Patcham Junior, 5 Dec 2026): the pop-up test asks for
+      # each page once and still finds the real traps
+      - run: node addons/keyboard/test/repeat-load-tests.js
+
+  # the second half of the add-on tests (split from addons, Tests run 44319372831): the visual false-alarm cases, the
+  # screen reader, statements, beyond, cognitive, display, copy journey, emails, demo and issues add-ons
+  addons2:
+    needs: changed
+    # not on a push: the full set runs on a pull request, by hand, or in the public copy after each push (D315, D358)
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    # measured: fa-vis 15.7 minutes, screen reader 4.3, 0.2 and 6.0 on GitHub (Tests run 44319372831); the other ten
+    # 17.6 minutes on a cloud machine (18 November 2026); about 46 minutes with set-up
+    timeout-minutes: 60
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Jasong-ithub/accessibility-full-tool
+          ref: ${{ needs.changed.outputs.sha }}
+          token: ${{ secrets.TOOL_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      # the demo fixes tests read the text of the demo report's PDF (pdftotext); the media batch 4 tests record an HLS
+      # stream of MPEG-TS segments, which ffmpeg-static 7.0.2 cannot read (it crashes), so the system ffmpeg is used
+      # (addons/media/lib/live.js pickFfmpeg; tools/check-tests-listed.mjs fails if it is taken away, 9 November 2026)
+      - run: sudo apt-get update && sudo apt-get install -y poppler-utils ffmpeg
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium
+      # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
+      - run: node tools/font-set.mjs --install
+      # the statements tests read and write Word files (the VPAT). The tools run Python isolated (python3 -I), which
+      # does not see packages pip puts in the user's own folder on the runner, so the system package is installed
+      # (9 November 2026: "No module named 'docx'" with pip install python-docx), and pip's version, as on our own machines
+      - run: sudo python3 -m pip install --break-system-packages python-docx
+      # the false-alarm cases of the visual add-on (docs/review/fa-cases/VIS.txt, D581A, D584A), in all five views
+      - run: node addons/visual/test/fa-vis-tests.js
       - run: node addons/screenreader/test/run-tests.js
+      # D821E (b): NVDA's full and short passes, each page's kind sent to GitHub and recorded with its time, the form
+      # labels step (Chromium on a local fixture), the short-pass wording held until the owner's yes
+      - run: node test/nvda-pass-kinds-tests.js
+      # our own NVDA runner (D904E): the server's queue, the audit's desktop route and the desktop agent
+      - run: node test/nvda-queue-tests.js
+      # the desktop NVDA runner (tools/desktop-nvda/runner): its Chrome, its foreground fix, its line-by-line read; and its
+      # results into the screen reader pass (addons/screenreader/lib/desktop-capture.js)
+      - run: node test/desktop-nvda-runner-tests.js
+      - run: node test/desktop-nvda-import-tests.js
       - run: node addons/screenreader/test/values-tests.js
+      # false-alarm group SR3 (D581A, D584A, D585A): every case of docs/review/fa-cases/SR3.txt, the true faults kept,
+      # the real recorded speech replayed and the one-element selectors checked on the committed shop (about 6 minutes)
+      - run: node addons/screenreader/test/fa-sr3-tests.js
+      # the first worker's parallel test of the same SR3 fix, kept as a second independent test
+      - run: node addons/screenreader/test/fa-sr3-first-tests.js
       - run: node addons/statements/test/run-tests.js
       - run: node addons/beyond/test/run-tests.js
       - run: node addons/beyond/test/calls-tests.js
@@ -715,6 +1429,8 @@ jobs:
       - run: node test/overlay-person-tests.js
       # the on/off test's pages (D418): one page of every design and the public journey, on a local Shopify-like stand-in
       - run: node test/overlay-page-choice-tests.js
+      # the full audit's overlay-ON pass, up to 3 pages at once: the same findings as one at a time (D312)
+      - run: node test/overlay-on-at-once-tests.js
 
   gaps:
     needs: changed
@@ -744,6 +1460,8 @@ jobs:
       - run: node addons/keyboard/test/gaps-tests.js
       - run: node addons/timing/test/gaps-tests.js
       - run: node addons/timing/test/count-tests.js
+      # moving content judged by the animation's own clock (below the fold, a blink at photograph speed, SVG animations)
+      - run: node addons/timing/test/clock-tests.js
 
   fixes:
     needs: changed
@@ -776,43 +1494,15 @@ jobs:
       - run: node addons/fixes/test/run-tests.js
       # time limits on every AI call and browser step, and the stuck-run report (31 October 2026)
       - run: node addons/fixes/test/time-limit-tests.js
-      # the design kept gate (D538C): every fix compared on screen before and after; the 12 November trial's design changes held
-      - run: node addons/fixes/test/design-gate-tests.js
       # the spending limit never passed (each call's worst case) and the quality gate's share of it (31 October 2026)
       - run: node addons/fixes/test/cap-worst-case-tests.js
       # the focused proof of each fix and the full final check (31 October 2026)
       - run: node addons/fixes/test/focused-proof-tests.js
+      # an engine run started inside a test never commits or pushes (the starter guard, its second layer and the engine start-up check)
+      - run: node test/engine-no-push-tests.js
       # the final check on every page and section, the making sequence and the edit and answer journal (review round 2
       # of the overlay work, findings 1, 3, 4 and 5)
       - run: node addons/fixes/test/final-check-journal-tests.js
-      # the general route shows the AI the page the problem is on and the stylesheets and scripts it loads (task 4, 12 Nov 2026)
-      - run: node addons/fixes/test/source-pages-tests.js
-      # H3 of the Fable review: a page test that fails or runs in part is never a clean page (real Chromium)
-      - run: node addons/fixes/test/page-test-fails-tests.js
-      # H1 and H2 of the Fable review: fixed means proved; changed, not yet proved counted apart; no preview, no run
-      - run: node addons/fixes/test/fixed-means-proved-tests.js
-      # H4 and M1 of the Fable review: every page tested before the first change; a fresh run makes a fresh copy
-      - run: node addons/fixes/test/baseline-before-tests.js
-      - run: node addons/fixes/test/fresh-copy-tests.js
-      # H6, H7 and M2 of the Fable review: the design gate's eyes (real Chromium)
-      - run: node addons/fixes/test/design-gate-eyes-tests.js
-      # N1 of the Fable re-check, round 3: the gate's presses never send anything off our copy (real Chromium)
-      - run: node addons/fixes/test/press-guard-tests.js
-      # N9 of the Fable re-check, round 3: a rule never writes a position path into a shared stylesheet (real Chromium)
-      - run: node addons/fixes/test/rule-scope-tests.js
-      # ND-A32, the route 2 part of N9: the pasted package never writes a selector by place (real scanner and Chromium)
-      - run: node addons/fixes/test/route2-scope-tests.js
-      # M3 and M5 of the Fable review: the final check's hold-back and clean pass; rule fixes that leave states alone
-      - run: node addons/fixes/test/final-pass-tests.js
-      - run: node addons/fixes/test/rules-states-tests.js
-      # M4 to M8 and H8 of the Fable review: placement, syntax checks, WordPress child themes
-      - run: node addons/fixes/test/plan-place-tests.js
-      - run: node addons/fixes/test/syntax-tests.js
-      - run: node addons/fixes/test/wp-child-tests.js
-      # the fix plan settles every finding exactly as the reports do, against every settling rule (D496A, task 4 review H1, M1)
-      - run: node addons/fixes/test/settle-parity-tests.js
-      # the causes of the task 4 trial's faults still present: proofs on every distinct finding's page, the judgement's media findings drafted, colour-only links styled, whole-page findings given their page
-      - run: node addons/fixes/test/trial-causes-tests.js
       # proofs side by side, a page that will not load, no second try when declined, prompt caching, excerpts (7 November 2026)
       - run: node addons/fixes/test/speed-tests.js
       # theme updates after our fixes (ND-A96): the fixes re-applied to a maker's new version and checked, fixture theme in three versions
@@ -871,6 +1561,10 @@ jobs:
       # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
       - run: node tools/font-set.mjs --install
       - run: node test/everypage-tests.js
+      # the Full Audit's nine runs (owner, 11 December 2026): the run lists, each run's own split parts, the phone and
+      # tablet devices in real Chromium and Firefox, nothing of the chromium run's phone width lost, and the screen
+      # readers starting alongside; a local page and a stand-in GitHub, about 1 minute
+      - run: node test/nine-runs-tests.js
       # Firefox and the network's own certificate authority, the page-load record of a unit, each browser's real https
       # check and the pinned font set (the split audit proof of 9 November 2026), with real browsers on local sites
       - run: node test/browser-launch-tests.js
@@ -882,6 +1576,89 @@ jobs:
       # and journeys always kept), the gate rule R225, the report's order, the two-stage final check after the fixes and
       # the cost never passed, with a stand-in shop and stand-in AI answering at its worst case, about 1 minute
       - run: node test/free-audit-tests.js
+      # the two sizes of lead free audit (D670C): the lean page list (every design, every checkout page, every different
+      # form), the AI route refusing every request of a lean run, the pipeline's no-AI switch, a whole lean run with not
+      # one request reaching a stand-in API, the gate's fixed-wording-only review, and the upgraded size's named pages;
+      # stand-in shop and stand-in API on this machine, about 2 minutes
+      - run: node test/lean-free-audit-tests.js
+      # R167 step 2: the Initial Audit's pages chosen from step 1's map zip, the same choice as a free audit run on the
+      # same map (compared in process), and every refusal; a fixture map, nothing visited, seconds
+      - run: node test/ia-step2-choose-tests.js
+      - run: node test/ia-step2-server-tests.js
+      - run: node test/ia-step4-server-tests.js
+      - run: node test/pb-contacts-route-tests.js
+      - run: node test/desktop-queue-claim-tests.js
+      - run: node test/ia-step1-save-tests.js
+      # the desktop's offline map writes step 1's manifest.json, so step 2 takes it (20 Dec 2026)
+      - run: node test/ia-offline-map-manifest-tests.js
+      # R167 step 4: the Initial Audit built from step 3's zip (a real page check run on a local stand-in shop as the
+      # desktop, stand-in NVDA files): nothing read from the site, a missing part marked missing and held, NVDA's
+      # completeness checked again, every refusal; about 2 minutes
+      - run: node test/ia-step4-import-tests.js
+      # R167 step 3 on the remote desktop (tools/ia-step3.mjs): page checks, NVDA and the zip, put through step 4's
+      # own checks with stand-ins; nothing read from the site; seconds
+      - run: node test/ia-step3-tests.js
+      # R167 step 4: a desktop's own choice of pages, NVDA list or NVDA groups that is not ours (chooseLeanAudit on
+      # step 1's map) is refused before anything is built; nothing read from a site, seconds
+      - run: node test/ia-step4-choice-tests.js
+      # the Initial Audit's AI checks on the pages NVDA covers (owner, 3 December 2026): the guard's allowed kinds, the
+      # AI checks on the named pages only and never the drafts, each AI call's page on the call log, the cost record by
+      # part and by page, the plan, and the wording held for the owner's yes; stand-ins only, seconds
+      - run: node test/ia-ai-checks-tests.js
+      # D950E and fault F314: NVDA always in the Initial Audit on our desktops, --screen-reader none refused there
+      - run: node test/d950e-nvda-desktop-tests.js
+      # the Simple Initial Audit (D778E): the 17 kinds of block recognised from findings, the stop once a kind is found,
+      # the shared found list of pages run side by side, the pages checked and the worst case; stand-ins, seconds
+      - run: node test/simple-audit-tests.js
+      - run: node test/simple-email-tests.js
+      # the statement pass, the Quick Audit, the three phases and the two tracks (D848E): stand-ins, seconds
+      - run: node test/quick-audit-tests.js
+      # the Super Quick Audit, phase 1 (D855E): its kind, pages, stop at the first find, record, hold and email; stand-ins
+      - run: node test/super-quick-audit-tests.js
+      # the statement check first inside every audit of a school or a public body (D877E): the order, the record's first
+      # block, found by either reader, the dates and named faults, the words; local fixture sites and the real pre-sort
+      - run: node test/statement-first-tests.js
+      # every finding of the Initial Audit and the Full Audit mapped against the statement (owner, 8 December 2026,
+      # 00:40 UTC): names it, unclear, does not name it, not checked; verdicts only kept; a local fixture site, seconds
+      - run: node test/statement-names-faults-tests.js
+      # the queue's mapped step finishes only the job's latest run (review of PR 273, round 3): an earlier run's mark
+      # never finishes a later, failed run; an exit 3 that is not the mapping's own takes the ordinary hold; seconds
+      - run: node test/queue-mapped-tests.js
+      # the Statement Only Audit (D884E): FOUND, NOT LINKED or COULD NOT BE CHECKED; a site that blocks us is never NOT
+      # LINKED; the opt-out list first (zero requests); the held table; the UK server action's wiring; local fixtures
+      - run: node test/statement-only-audit-tests.js
+      # the school statement emails 1, 2 and 3 (D887E): the approved text byte for byte, only NOT LINKED gets email 1,
+      # the 7-day spacing with a fresh re-check, every stop, no step 4 or 5, Northern Ireland held, every email held
+      - run: node test/statement-emails-tests.js
+      # the A or B decision for one school (owner 04:15 UTC 8 Dec 2026): FOUND with no contact email A, with one B, NOT
+      # LINKED email 1's path, could not be checked or could not read on its own list, stops and Scotland or Northern
+      # Ireland held, one A or B ever, none beside emails 1 to 3
+      - run: node test/statement-route-tests.js
+      # the public body statement emails (owner 10 Dec 2026 23:41 UTC): email 1, 2 and A to the general email, email 3
+      # held, the check picks the email per body, no school words, no deadline, every hold and stop, every email held
+      - run: node test/public-body-emails-tests.js
+      # the public body emails made on the UK server, make only (control 11 Dec 2026): held in the server's store, the
+      # reply with no address, nothing sends (no send module loaded, no network, every send switch refused), the
+      # complaints address refused in a sealed reply
+      - run: node test/pb-phase1-route-tests.js
+      # the complaints checker for the phase 1 email 3 (D936E): local fixtures through the shared safe reader; a role
+      # mailbox taken, a person's or another organisation's refused, a form only or several held, robots.txt kept
+      - run: node test/complaints-finder-tests.js
+      # a failure of ours moves a site to the next phase, never run again in it (D857E); the visual check off in the
+      # Quick Audit and the Simple Initial Audit only (D858E): the real queue worker with a crashing stand-in; seconds
+      - run: node test/phase-fail-forward-tests.js
+      # the Super Quick Audit's check (D855E): the core scan with only the page as loaded, the keyboard walk and the
+      # grading, on our shop's delivery page (finds the fold-out) and home page (the carousel's arrows not counted), and
+      # the same findings as inside the Simple run's core scan; a few minutes
+      - run: node test/super-quick-audit-real-tests.js
+      # a page the site did not give is never "checked, not found" (6 December 2026, D554A; the Patcham Junior fault):
+      # on our own local pages that answer 200 once and 403 after, the real units (core, content; the Quick and Super
+      # Quick parts) are "not checked" with the reason, and a page that answers every load is as before; about 5 minutes
+      - run: node test/simple-403-tests.js
+      # the page pre-sort for bulk audits (D853E): three local fixture sites on 127.0.0.1 (every type; only home, contact
+      # and about; a sitemap and media), the types found, the fills, the statement, robots.txt kept, the sort order and
+      # the command's saved results and restart; no browser, seconds
+      - run: node test/page-presort-tests.js
       # the first free audit run end to end (G1, 10 November 2026): its report rendered again from the kept results
       # and checked for every fault that run showed (R21, R126, R225, the press limit, the barrier reason), seconds
       - run: node test/g1-free-audit-tests.js
@@ -894,19 +1671,81 @@ jobs:
       # with Deny by keyboard, never Accept; the contact form behind it), local fixtures only, through the keyboard
       # check, the form test, the journeys, the lead scan and first look, and the full audit's runs, about 4 minutes
       - run: node test/consent-modal-tests.js
+      # the cookie banner's reject option (red team, 3 December 2026): recognised by its role and its words, accessible
+      # name or own data attributes, never on a hidden second screen; local fixtures and the shop copy, Chromium and
+      # Firefox, about 30 seconds
+      - run: node test/privacy-reject-tests.js
       # never Accept on a cookie banner (owner's standing rule): stand-in banners (reject only, accept only, accept with
       # save or close, OK only, Accept as a DIV, the settings route with categories off or on by default, a settings panel with only
       # Accept all) through the page preparation, the keyboard chooser, the evidence pictures, the journeys and the
       # screen reader targets, and safety rule S18 against the old accept fallbacks; local fixtures, about 2 minutes
       - run: node test/no-accept-tests.js
-      # D496A settle work (FAULT-027, 143, 150 and their clean twins): pictures read line by line counted as words,
-      # page text hidden while a picture is photographed, a one-press purchase pressed on our own pages, the second
-      # check running the markup rules; local shop copy, Chromium, about 4 minutes
+      # D496A settle work on three of the benchmark shop's faults and their clean twins (not named here: this file is
+      # copied to the public test sites repository, D535C); local shop copy, Chromium, about 4 minutes
       - run: node test/settle-d496a-tests.js
-      # the Fable 5.2 audit tool review's probes (docs/review/fable-audit-tool-2026-11-14.txt), each a test that failed
-      # before its fix: the second look, failed checks, the judgement's not-finished list, media players, bot checks;
-      # pages served by the test itself from 127.0.0.1, Chromium, a few minutes
-      - run: node test/fable-audit-tests.js
+
+  frametrap:
+    needs: changed
+    # on every pull request and by hand, never on a push (D315, D358): the keyboard trap rule for embedded frames
+    # changes audit results, so its tests run before a merge (review round 1 of PR 234: in the everypage job, which
+    # runs by hand only, no pull request ran them)
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name != 'push')
+    runs-on: ubuntu-24.04
+    # about 4 and 3 minutes on a quiet machine
+    timeout-minutes: 30
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Jasong-ithub/accessibility-full-tool
+          ref: ${{ needs.changed.outputs.sha }}
+          token: ${{ secrets.TOOL_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      # Chromium (the full binary too, for its PDF viewer) and Firefox
+      - run: npx playwright install --with-deps chromium firefox
+      # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
+      - run: node tools/font-set.mjs --install
+      # D870E: the keyboard trap rule for embedded frames (the tool presses Tab, then Escape: a way out is no trap and
+      # nothing is reported, none is a trap) in the core walk, the keyboard add-on and confirm one find, and the find
+      # screenshots opened or scrolled to and cropped onto the element, not a cookie banner; local fixtures only,
+      # Chromium and Firefox, about 4 minutes
+      - run: node test/frame-trap-tests.js
+      # the frame rule on a page showing a PDF (after PR 228 the keyboard check never finished there in Chrome: its PDF
+      # viewer holds a frame that never answers a read): every read of a frame has a time limit, the check finishes in
+      # seconds with the same answers (Tab leaves the PDF: no trap; the page takes focus back: a trap; focus kept in a
+      # PDF that cannot be read: could not be finished); a real PDF as an embed, an object and an iframe, local
+      # fixtures only, Chromium (the full binary) and Firefox, about 4 minutes; also a frame, and a pop-up
+      # holding frames, whose Tab stops are slow to be counted or cannot be (reviews of PR 234): no trap on too few presses
+      - run: node test/frame-pdf-tests.js
+
+  pageload:
+    needs: changed
+    # not on a push: the full set runs on a pull request, by hand, or in the public copy after each push (D315, D358)
+    if: needs.changed.outputs.run == 'true' && (github.event_name == 'schedule' || github.event_name == 'workflow_dispatch')
+    runs-on: ubuntu-24.04
+    # the time recorded on a quiet 4-core machine is in the task log row of 15 November 2026 (D584A); the limit is about twice it
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          repository: Jasong-ithub/accessibility-full-tool
+          ref: ${{ needs.changed.outputs.sha }}
+          token: ${{ secrets.TOOL_READ_TOKEN }}
+          persist-credentials: false
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+      - run: npm ci
+      - run: npx playwright install --with-deps chromium firefox webkit
+      # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
+      - run: node tools/font-set.mjs --install
+      # the page loader's cases (docs/review/PAGE-LOAD-CASES.txt), real browsers on local fixtures only
+      - run: node src/util/test/page-load-tests.js
 
   signedin:
     needs: changed
@@ -930,7 +1769,21 @@ jobs:
       - run: npx playwright install --with-deps chromium firefox webkit
       # the pinned font set (src/util/fonts.js): text the same size on every machine that runs the browsers
       - run: node tools/font-set.mjs --install
+      # speech to text for the caption checks: the full audit this test runs refuses to start without it (its own
+      # pre-flight, part "speech"; Tests run 44209813262: exit 2 on this machine, which had none). Whisper is built
+      # here by the tool's own set-up (tools/whisper-setup.sh: its commit and its model are pinned there, and it ends
+      # by hearing its sample), kept in the cache under that script's own content, so it is built once
+      - run: sudo mkdir -p /opt/whisper.cpp && sudo chown "$(id -un)" /opt/whisper.cpp
+      - name: Whisper from the cache (keyed by its pinned set-up)
+        uses: actions/cache@v4
+        with:
+          path: /opt/whisper.cpp
+          key: whisper-${{ runner.os }}-${{ hashFiles('tools/whisper-setup.sh') }}
+      - run: bash tools/whisper-setup.sh /opt/whisper.cpp
       - run: node test/signed-in/run-tests.js
+        env:
+          A11Y_WHISPER_CMD: /opt/whisper.cpp/build/bin/whisper-cli
+          A11Y_WHISPER_MODEL: /opt/whisper.cpp/models/ggml-small.bin
 
   full:
     needs: changed
@@ -962,7 +1815,7 @@ jobs:
   # the commit is marked tested once its run ends (passed or failed, not cancelled) with the copy check passed, so the
   # hourly check skips it; a copy left behind keeps every hourly run red until it is made again
   tested:
-    needs: [changed, copy, listed, conflicts, docs, quick, benchmark, realsitegate, benchmarktools, monitor, addons, overlayonoff, gaps, fixes, prelive, everypage, signedin, full]
+    needs: [changed, copy, listed, conflicts, docs, quick, benchmark, benchmark2, benchmark3, sampledelivery, samplemigrate, falsealarms, fatm, realsitegate, benchmarktools, monitor, addons, addons2, overlayonoff, gaps, fixes, prelive, everypage, frametrap, pageload, signedin, full]
     if: ${{ !cancelled() && needs.changed.outputs.run == 'true' && needs.copy.result == 'success' }}
     runs-on: ubuntu-24.04
     timeout-minutes: 5

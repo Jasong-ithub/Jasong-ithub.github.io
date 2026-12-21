@@ -49,12 +49,18 @@ on:
         description: 'Name of that artifact (it must contain designs.json or results.json)'
         required: false
         type: string
+      # talkback: TalkBack alone (with the talkback input), for a part whose NVDA runs on our own desktops (D904E;
+      # review round 2, M4): the Windows and Mac jobs and the merge are skipped, TalkBack's own artifact is the result
       readers:
-        description: 'Which screen readers'
+        description: 'Which screen readers (talkback: TalkBack alone, with the talkback input set)'
         required: true
         default: both
         type: choice
-        options: [both, nvda, voiceover]
+        options: [both, nvda, voiceover, talkback]
+      short_pages:
+        description: 'Set by the Initial Audit: the pages, among pages, that get the short pass (Tab and form labels) instead of the full pass, separated by spaces'
+        required: false
+        type: string
       max_pages:
         description: 'Most pages to test in this run, at most 20 (each page takes about 3 to 5 minutes per screen reader; the full audit splits more pages over several runs)'
         required: true
@@ -95,9 +101,12 @@ concurrency:
   cancel-in-progress: false
 
 jobs:
+  # The pages job's limit: 30 minutes, as the merge job's below. Its steps (checkout, Node, the page list, the upload)
+  # wait in the same way when many runs start together, and if it ran out NVDA would not run for that part at all.
+  # The limit is not an audit check: no result changes.
   pages:
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:
@@ -131,6 +140,11 @@ jobs:
             urls = [...new Set(urls)].slice(0, max);
             if (!urls.length) { console.error("No pages: give site_url, pages, or a scan artifact."); process.exit(1); }
             fs.writeFileSync("pages.txt", urls.join("\n") + "\n");
+            // the pass kind of each page (owner, 3 December 2026): the pages in short_pages get the short pass, every other
+            // page the full pass; read from the event file, as the overlay state is, so no address is printed in the log
+            const evp = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
+            const shortList = ((evp && evp.inputs && evp.inputs.short_pages) || "").split(/[\s,]+/).filter((u) => /^https?:\/\//.test(u));
+            if (shortList.length) { const passes = {}; for (const u of urls) passes[u] = shortList.includes(u) ? "short" : "full"; fs.writeFileSync("passes.json", JSON.stringify(passes)); console.log(`${Object.values(passes).filter((k) => k === "short").length} page(s) with the short pass`); }
             // the overlay state (D427), passed on to each reader beside the pages; read from the event file of the run, not
             // an environment value, so its settings are not printed in the run log
             const ev = JSON.parse(fs.readFileSync(process.env.GITHUB_EVENT_PATH, "utf8"));
@@ -145,6 +159,7 @@ jobs:
           path: |
             pages.txt
             overlay-state.json
+            passes.json
           if-no-files-found: warn
           retention-days: 1
 
@@ -184,9 +199,36 @@ jobs:
         run: |
           npx @guidepup/setup setup --ci
           for i in 1 2 3; do npx @guidepup/setup install nvda && exit 0; echo "try $i of 3 failed"; sleep 30; done; exit 1
+      - name: Stop Windows notifications and Feedback Hub prompts taking focus during the run
+        # GitHub's own machines only: a self-hosted runner can be a person's own computer, whose settings are theirs
+        if: runner.environment == 'github-hosted'
+        # 23 November 2026 (London server, test shop audit uks-mwod5u3zdceb6c39): NVDA's reading of the wishlist page
+        # ended at "Feedback Hub, 7 of 7": the Windows Feedback Hub (or a notification) took focus from Chrome. Toast
+        # notifications, notifications on the lock screen and the Feedback Hub's prompts are switched off, and any
+        # Feedback Hub already open is closed, before NVDA starts. lib/drive.js still reads a page again if it hears it.
+        shell: pwsh
+        run: |
+          # one setting that cannot be written gives a warning and the rest go on: it never ends the NVDA job
+          # (the driver still reads a page again when it hears another window)
+          function Set-Dword($path, $name, $value) {
+            try { if (-not (Test-Path $path)) { New-Item -Path $path -Force -ErrorAction Stop | Out-Null }; Set-ItemProperty -Path $path -Name $name -Value $value -Type DWord -Force -ErrorAction Stop }
+            catch { Write-Output "::warning::could not set $path $name to $value ($($_.Exception.Message))" }
+          }
+          Set-Dword 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'ToastEnabled' 0
+          Set-Dword 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' 'LockScreenToastEnabled' 0
+          Set-Dword 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Notifications\Settings' 'NOC_GLOBAL_SETTING_TOASTS_ENABLED' 0
+          Set-Dword 'HKCU:\Software\Policies\Microsoft\Windows\CurrentVersion\PushNotifications' 'NoToastApplicationNotification' 1
+          Set-Dword 'HKCU:\Software\Policies\Microsoft\Windows\Explorer' 'DisableNotificationCenter' 1
+          Set-Dword 'HKCU:\Software\Microsoft\Siuf\Rules' 'NumberOfSIUFInPeriod' 0
+          Set-Dword 'HKCU:\Software\Microsoft\Siuf\Rules' 'PeriodInNanoSeconds' 0
+          Set-Dword 'HKLM:\SOFTWARE\Policies\Microsoft\Windows\DataCollection' 'DoNotShowFeedbackNotifications' 1
+          Get-Process PilotshubApp -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\PushNotifications' -ErrorAction SilentlyContinue | Select-Object ToastEnabled, LockScreenToastEnabled | Format-List
+          Get-ItemProperty 'HKCU:\Software\Microsoft\Siuf\Rules' -ErrorAction SilentlyContinue | Select-Object NumberOfSIUFInPeriod | Format-List
+          exit 0
       - name: Run NVDA
         # No AI key here (round 3 of the AI route review, finding 4): the borderline cases are judged on the audit machine
-        run: node addons/screenreader/run.js pages.txt --reader nvda --max-pages 20 --out . ${{ inputs.ai && '--ai' || '' }} ${{ inputs.overlay_state != '' && '--overlay-state overlay-state.json' || '' }}
+        run: node addons/screenreader/run.js pages.txt --reader nvda --max-pages 20 --out . ${{ inputs.ai && '--ai' || '' }} ${{ inputs.overlay_state != '' && '--overlay-state overlay-state.json' || '' }} ${{ inputs.short_pages != '' && '--passes passes.json' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -246,7 +288,7 @@ jobs:
           system_profiler SPDisplaysDataType | grep -i -E 'resolution|ui looks like' || true
       - name: Run VoiceOver
         # No AI key here (round 3 of the AI route review, finding 4): the borderline cases are judged on the audit machine
-        run: node addons/screenreader/run.js pages.txt --reader voiceover --max-pages 20 --out . ${{ inputs.ai && '--ai' || '' }} ${{ inputs.overlay_state != '' && '--overlay-state overlay-state.json' || '' }}
+        run: node addons/screenreader/run.js pages.txt --reader voiceover --max-pages 20 --out . ${{ inputs.ai && '--ai' || '' }} ${{ inputs.overlay_state != '' && '--overlay-state overlay-state.json' || '' }} ${{ inputs.short_pages != '' && '--passes passes.json' || '' }}
       - uses: actions/upload-artifact@v4
         if: always()
         with:
@@ -349,11 +391,18 @@ jobs:
           if-no-files-found: warn
           retention-days: 1
 
+  # The merge job's limit: 30 minutes. On 4 December 2026 four of fifteen NVDA runs of one Initial Audit (15 runs at
+  # once) ended "The job has exceeded the maximum execution time of 5m0s" in this job, so each run was marked as not
+  # succeeded although every page was heard (the audit merges each reader's own file itself). Its steps (the checkout
+  # of the tool, Node, the downloads, the merge) can wait longer than 5 minutes when many runs start together. The
+  # limit is not an audit check: no result changes. The audit's own wait for each run (addons/screenreader/lib/remote.js runLimitMinutes)
+  # counts from when GitHub has given the run's readers machines (waitOnReaders), so time in GitHub's queue is not
+  # counted against it.
   merge:
     needs: [nvda, voiceover]
     if: always() && (needs.nvda.result == 'success' || needs.voiceover.result == 'success')
     runs-on: ubuntu-24.04
-    timeout-minutes: 5
+    timeout-minutes: 30
     steps:
       - uses: actions/checkout@v4
         with:

@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <meta name="robots" content="noindex, nofollow">
-<meta name="shop-version" content="23">
+<meta name="shop-version" content="24">
 <title>Delivery | Checkout | Larkspindle</title>
 <link rel="stylesheet" href="/benchmark-shop/assets/site.css">
 <link rel="icon" href="/benchmark-shop/img/logo.svg" type="image/svg+xml">
@@ -34,6 +34,7 @@
 
 <script src="/benchmark-shop/assets/site.js"></script>
 <script>
+try { var lpc = sessionStorage.getItem('larkspindle-postcode'); if (lpc) document.getElementById('pc').value = lpc; } catch (e) {}
 document.getElementById('gift-message').addEventListener('keydown', function (e) { if (e.key === 'Tab') { e.preventDefault(); var t = this, s = t.selectionStart; t.value = t.value.slice(0, s) + '\t' + t.value.slice(t.selectionEnd); t.selectionStart = t.selectionEnd = s + 1; } });
 </script>
 </body>
